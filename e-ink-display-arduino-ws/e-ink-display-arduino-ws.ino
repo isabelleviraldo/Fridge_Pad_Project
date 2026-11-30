@@ -348,7 +348,9 @@ void displayFrame() {
 
   // New image
   EPD_WriteCommand(0x13);
-  for (int i = 0; i < FRAME_BYTES; i++) EPD_WriteData(frame[i]);
+  for (int i = 0; i < FRAME_BYTES; i++) {
+    EPD_WriteData(frame[i]);
+  }
 
   EPD_WriteCommand(0x12);
   delay(10);
@@ -595,7 +597,10 @@ void loop() {
     redrawNeeded = false;
     partialTextUpdateNeeded = false;
   } else if (partialTextUpdateNeeded) {
-    updateTextEntryRegion();
+    // Use the same full-screen refresh path for every update. Mixing the
+    // UC8179 partial waveform with the full-screen waveform was causing the
+    // display to remain inverted after adding an item.
+    redrawNeeded = true;
     partialTextUpdateNeeded = false;
   }
 
