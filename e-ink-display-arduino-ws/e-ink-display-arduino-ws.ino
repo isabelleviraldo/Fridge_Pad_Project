@@ -1,11 +1,11 @@
 #include "GT911.h"
 #include "i2c.h"
+#include "ShoppingListApi.h"
 #include <SPI.h>
 #include <Arduino.h>
 #include <string.h>
 #include <stdio.h>
 #include <pgmspace.h>
-#include <WiFi.h>
 
 // ESP32-M1 / TP2 pin mapping
 const int IRQ_Pin  = 36;  // TP2 INT / A0
@@ -29,12 +29,10 @@ const int FRAME_BYTES = BYTES_PER_ROW * SCREEN_H;
 // One bit per pixel. A 1 is drawn as black by this sketch.
 uint8_t frame[FRAME_BYTES];
 
-const char* WIFI_SSID = "YOUR_WIFI_NAME";
-const char* WIFI_PASSWORD = "YOUR_WIFI_PASSWORD";
-
 const int MAX_ITEMS = 30;
 const int VISIBLE_ITEMS = 5;
 String shoppingList[MAX_ITEMS];
+String shoppingItemIds[MAX_ITEMS];
 int itemCount = 0;
 int firstVisibleItem = 0;
 int selectedItem = -1;
@@ -114,12 +112,12 @@ int glyphIndex(char c) {
   return -1;
 }
 
-void drawCharColor(int x, int y, char c, int scale, bool black) {
+void drawChar(int x, int y, char c, int scale = 3) {
   if (c == '-' || c == '+') {
     int mid = y + 3 * scale;
-    for (int xx = 0; xx < 5 * scale; xx++) setPixel(x + xx, mid, black);
+    for (int xx = 0; xx < 5 * scale; xx++) setPixel(x + xx, mid);
     if (c == '+') {
-      for (int yy = 0; yy < 7 * scale; yy++) setPixel(x + 2 * scale, y + yy, black);
+      for (int yy = 0; yy < 7 * scale; yy++) setPixel(x + 2 * scale, y + yy);
     }
     return;
   }
@@ -131,14 +129,10 @@ void drawCharColor(int x, int y, char c, int scale, bool black) {
       if (bits & (1 << row)) {
         for (int dx = 0; dx < scale; dx++)
           for (int dy = 0; dy < scale; dy++)
-            setPixel(x + col * scale + dx, y + row * scale + dy, black);
+            setPixel(x + col * scale + dx, y + row * scale + dy);
       }
     }
   }
-}
-
-void drawChar(int x, int y, char c, int scale = 3) {
-  drawCharColor(x, y, c, scale, true);
 }
 
 void drawText(int x, int y, const char *s, int scale = 3) {
@@ -146,17 +140,6 @@ void drawText(int x, int y, const char *s, int scale = 3) {
     if (*s == ' ') x += 6 * scale;
     else {
       drawChar(x, y, *s, scale);
-      x += 6 * scale;
-    }
-    s++;
-  }
-}
-
-void drawTextColor(int x, int y, const char *s, int scale, bool black) {
-  while (*s) {
-    if (*s == ' ') x += 6 * scale;
-    else {
-      drawCharColor(x, y, *s, scale, black);
       x += 6 * scale;
     }
     s++;
@@ -196,6 +179,13 @@ void drawLine(int x1, int y1, int x2, int y2) {
   }
 }
 
+void drawThickLine(int x1, int y1, int x2, int y2, int thickness) {
+  int half = thickness / 2;
+  for (int offset = -half; offset <= half; offset++) {
+    drawLine(x1, y1 + offset, x2, y2 + offset);
+  }
+}
+
 void drawThickRect(int x, int y, int w, int h, int thickness) {
   for (int i = 0; i < thickness; i++) {
     drawRect(x + i, y + i, w - 2 * i, h - 2 * i, false);
@@ -220,8 +210,8 @@ void drawArrowButton(int x, int y, int w, int h, bool up) {
 void drawIdleScreen() {
   drawCenteredText(80, "SHOPPING LIST", 4);
   drawThickRect(300, 165, 200, 170, 3);
-  drawLine(345, 245, 390, 290);
-  drawLine(390, 290, 465, 205);
+  drawThickLine(345, 245, 390, 290, 3);
+  drawThickLine(390, 290, 465, 205, 3);
   drawCenteredText(375, "TOUCH TO WAKE", 2);
 }
 
@@ -240,13 +230,14 @@ void drawListScreen() {
       int index = firstVisibleItem + row;
       if (index >= itemCount) break;
       int y = 95 + row * 52;
-      bool selected = screenMode == DELETE_SCREEN && index == selectedItem;
-      drawRect(24, y, 752, 42, selected);
+      drawRect(24, y, 752, 42, false);
+
       if (screenMode == DELETE_SCREEN && index == selectedItem) {
-        drawTextColor(70, y + 14, displayItem(shoppingList[index]).c_str(), 2, false);
-      } else {
-        drawText(70, y + 14, displayItem(shoppingList[index]).c_str(), 2);
+        // Selection indicator only; the item itself remains normal.
+        drawRect(40, y + 16, 10, 10, true);
       }
+
+      drawText(70, y + 14, displayItem(shoppingList[index]).c_str(), 2);
     }
   }
 
@@ -415,33 +406,46 @@ bool inBox(uint16_t x, uint16_t y, int bx, int by, int bw, int bh) {
   return x >= bx && x <= bx + bw && y >= by && y <= by + bh;
 }
 
-void addLocalItem(const String& item) {
-  if (item.length() > 0 && itemCount < MAX_ITEMS) shoppingList[itemCount++] = item;
+void addLocalItem(const String& item, const String& id = "") {
+  if (item.length() > 0 && itemCount < MAX_ITEMS) {
+    shoppingList[itemCount] = item;
+    shoppingItemIds[itemCount] = id;
+    itemCount++;
+  }
 }
 
 void removeLocalItem(int index) {
   if (index < 0 || index >= itemCount) return;
-  for (int i = index; i < itemCount - 1; i++) shoppingList[i] = shoppingList[i + 1];
+  for (int i = index; i < itemCount - 1; i++) {
+    shoppingList[i] = shoppingList[i + 1];
+    shoppingItemIds[i] = shoppingItemIds[i + 1];
+  }
   shoppingList[itemCount - 1] = "";
+  shoppingItemIds[itemCount - 1] = "";
   itemCount--;
   if (itemCount == 0) firstVisibleItem = selectedItem = 0;
   else if (selectedItem >= itemCount) selectedItem = itemCount - 1;
 }
 
-void fetchListFromAPI() {
-  // #ADD API HERE
-  // Add the HTTP GET here. Clear shoppingList[], repopulate it in server order,
-  // and update itemCount using the response.
+bool fetchListFromAPI() {
+  ApiItem remoteItems[MAX_ITEMS];
+  int remoteCount = apiGetList(remoteItems, MAX_ITEMS);
+
+  if (remoteCount < 0) return false;
+
+  itemCount = 0;
+  for (int i = 0; i < remoteCount; i++) {
+    addLocalItem(remoteItems[i].text, remoteItems[i].id);
+  }
+  return true;
 }
 
 void pushNewItemToAPI(const String& item) {
-  // #ADD API HERE
-  // Add the HTTP POST here, for example: {"text":"MILK"}.
+  apiAddItem(item);
 }
 
-void deleteItemFromAPI(const String& item) {
-  // #ADD API HERE
-  // Add the HTTP DELETE here when the API provides stable item IDs.
+void deleteItemFromAPI(const String& itemId) {
+  apiRemoveItem(itemId);
 }
 
 void wakeToList() {
@@ -523,7 +527,7 @@ void handleTouch(uint16_t x, uint16_t y) {
   } else if (inBox(x, y, 300, 405, 180, 55)) {
     if (screenMode == DELETE_SCREEN) {
       if (selectedItem >= 0 && selectedItem < itemCount) {
-        deleteItemFromAPI(shoppingList[selectedItem]);
+        deleteItemFromAPI(shoppingItemIds[selectedItem]);
         removeLocalItem(selectedItem);
         fetchListFromAPI();
       }
@@ -558,28 +562,14 @@ void setup() {
   SPI.begin();
   SPI.beginTransaction(SPISettings(10000000, MSBFIRST, SPI_MODE0));
 
-  WiFi.mode(WIFI_STA);
-  WiFi.setAutoReconnect(true);
-  WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
+  apiConnectWiFi();
 
-  Serial.print("Connecting to WiFi");
-  unsigned long wifiStart = millis();
-  while (WiFi.status() != WL_CONNECTED && millis() - wifiStart < 15000) {
-    delay(250);
-    Serial.print(".");
+  // Load the server list. Use temporary items only if the API is unreachable.
+  if (!fetchListFromAPI()) {
+    addLocalItem("MILK");
+    addLocalItem("EGGS");
+    addLocalItem("BREAD");
   }
-  Serial.println();
-  if (WiFi.status() == WL_CONNECTED) {
-    Serial.print("WiFi connected. IP: ");
-    Serial.println(WiFi.localIP());
-  } else {
-    Serial.println("WiFi not connected; continuing with local list.");
-  }
-
-  // Temporary local data until the API is available.
-  addLocalItem("MILK");
-  addLocalItem("EGGS");
-  addLocalItem("BREAD");
 
   GT9XX_Initial();
   initEPD();
