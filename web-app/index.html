@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Shopping List</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/static/style.css">
+  <script src="/static/app.js" defer></script>
+</head>
+<body>
+  <!-- app.js redraws the text in data-scale elements using the e-ink font. -->
+  <header>
+    <h1 id="title" data-scale="3">SHOPPING LIST</h1>
+    <span id="remove-label" data-scale="2" hidden>REMOVE</span>
+  </header>
+
+  <p id="status" role="status"></p>
+
+  <main id="list-view">
+    <p id="list-message" data-scale="3">LOADING</p>
+    <ul id="items"></ul>
+  </main>
+
+  <footer id="list-buttons" class="buttons">
+    <button id="left-button" type="button"></button>
+    <button id="right-button" type="button"></button>
+  </footer>
+
+  <form id="add-view" autocomplete="off" hidden>
+    <input id="item-input" type="text" maxlength="27" aria-label="Item name"
+           aria-describedby="item-hint" autocapitalize="characters"
+           autocorrect="off" spellcheck="false" enterkeyhint="done">
+    <p id="item-hint">A-Z, 0-9, SPACE, - AND + ONLY. 27 CHARACTERS MAX.</p>
+    <div class="buttons">
+      <button id="enter-button" type="submit" data-scale="2">ENTER</button>
+      <button id="cancel-add-button" type="button" data-scale="2">CANCEL</button>
+    </div>
+  </form>
+
+  <noscript>This page needs JavaScript to show the list.</noscript>
+</body>
+</html>

@@ -1,3 +1,4 @@
+import re
 import sqlite3
 import uuid
 from datetime import datetime, timezone
@@ -5,9 +6,21 @@ from pathlib import Path
 
 from flask import Flask, jsonify, request
 
-app = Flask(__name__)
+WEB_APP_PATH = Path(__file__).resolve().parent.parent / "web-app"
+
+app = Flask(
+    __name__,
+    static_folder=str(WEB_APP_PATH),
+    static_url_path="/static",
+)
 
 DATABASE_PATH = Path(__file__).parent / "shopping_list.sqlite3"
+
+# These match the e-ink firmware: MAX_ITEMS, the keyboard's text limit, and
+# the characters its font can draw (anything else shows up as a blank).
+MAX_ITEMS = 30
+MAX_TEXT_LENGTH = 27
+ALLOWED_TEXT = re.compile(r"[A-Z0-9 +-]+")
 
 
 def now():
@@ -79,6 +92,11 @@ def add_cors_headers(response):
     return response
 
 
+@app.route("/", methods=["GET"])
+def web_app():
+    return app.send_static_file("index.html")
+
+
 @app.route("/api/list", methods=["GET"])
 def get_list():
     with database() as connection:
@@ -111,22 +129,40 @@ def add_item():
             "error": "The 'text' field must be a string."
         }), 400
 
-    text = " ".join(text.split())
+    text = " ".join(text.split()).upper()
 
     if not text:
         return jsonify({
             "error": "The item text cannot be empty."
         }), 400
 
-    if len(text) > 120:
+    if len(text) > MAX_TEXT_LENGTH:
         return jsonify({
-            "error": "The item text cannot exceed 120 characters."
+            "error": f"The item text cannot exceed {MAX_TEXT_LENGTH} characters."
+        }), 400
+
+    if not ALLOWED_TEXT.fullmatch(text):
+        return jsonify({
+            "error": "Use only letters A-Z, numbers, spaces, - and +."
         }), 400
 
     item_id = str(uuid.uuid4())
     timestamp = now()
 
     with database() as connection:
+        # Lock before counting so simultaneous adds can't exceed the limit.
+        connection.execute("BEGIN IMMEDIATE")
+
+        item_count = connection.execute("""
+            SELECT COUNT(*) AS item_count
+            FROM shopping_items
+        """).fetchone()["item_count"]
+
+        if item_count >= MAX_ITEMS:
+            return jsonify({
+                "error": f"The list is full ({MAX_ITEMS} items)."
+            }), 409
+
         next_position = connection.execute("""
             SELECT COALESCE(MAX(position), -1) + 1 AS next_position
             FROM shopping_items
@@ -220,8 +256,10 @@ def health():
 if __name__ == "__main__":
     initialize_database()
 
+    # Keep debug off: it adds spaces to the JSON, which the ESP32's parser
+    # can't read.
     app.run(
         host="0.0.0.0",
-        port=5000,
+        port=5001,
         debug=False,
     )
