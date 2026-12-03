@@ -1,7 +1,8 @@
 # Connecting the Fridge Pad
 
 The Raspberry Pi stores the shopping list. The ESP32 e-ink display and the web
-app both connect to it over your home Wi-Fi.
+app both connect to it over the same Wi-Fi network: your home router or a phone
+hotspot.
 
 ```
  ESP32 + e-ink display ----+
@@ -11,7 +12,11 @@ app both connect to it over your home Wi-Fi.
 
 The ESP32 and web app don't talk to each other directly. The Pi also serves the
 web app, so there's nothing to install on phones or computers. After setup,
-everything works without internet access as long as your router is on.
+everything works without internet access as long as the router or hotspot is
+on.
+
+Devices find the Pi by its hostname, `rpi4-0.local`, so you don't need to know
+or fix its IP address.
 
 | Part | Files |
 |---|---|
@@ -27,6 +32,9 @@ Set up the Pi first, then the web app, then the ESP32.
   since these often stop devices from reaching each other.
 - The ESP32 needs **2.4 GHz** Wi-Fi. The Pi, phones and computers can use 5 GHz
   or Ethernet if it's part of the same local network.
+- **Using a phone hotspot?** Phone hotspots often default to 5 GHz, so make it
+  use 2.4 GHz for the ESP32. On an iPhone, turn on **Maximize Compatibility** in
+  Settings → Personal Hotspot. On Android, set the hotspot's band to 2.4 GHz.
 - You need Python 3 on the Pi, and the Arduino IDE with Espressif's **esp32**
   board package on your computer.
 - These steps assume the display and touch panel are already wired to the
@@ -34,18 +42,33 @@ Set up the Pi first, then the web app, then the ESP32.
 
 ## 1. Set up the Raspberry Pi
 
-1. Connect the Pi to your network and find its IP address:
+1. Connect the Pi to your network and find its hostname and IP address:
 
    ```bash
-   hostname -I
+   hostname       # e.g. RPI4-0
+   hostname -I    # e.g. 172.17.90.30
    ```
 
-   If it shows more than one, use the IPv4 address for your home network. It
-   often starts with `192.168.` or `10.`. These steps call it `<pi-ip>`.
+   These steps use the hostname `rpi4-0`, so the Pi's address on the network
+   is `rpi4-0.local`. If your hostname is different, use yours (in lowercase)
+   everywhere you see `rpi4-0`. The IP address is called `<pi-ip>` below. If
+   `hostname -I` shows more than one, use the IPv4 address on your Wi-Fi.
 
-2. In your router's settings, **reserve that IP address for the Pi** (often
-   called a DHCP reservation). The address is built into the ESP32 firmware, so
-   the display can't connect if it changes.
+2. From a computer on the same network, check that the hostname works:
+
+   ```bash
+   ping rpi4-0.local
+   ```
+
+   If you get replies, you're set. The IP address can change (phone hotspots
+   often hand out a new one) and everything will still find the Pi.
+
+   If `ping` can't find `rpi4-0.local`, your network is blocking mDNS, the
+   system that makes `.local` names work. Use `<pi-ip>` instead of
+   `rpi4-0.local` in the steps below, and keep the IP from changing: on a home
+   router, **reserve that IP for the Pi** (often called a DHCP reservation).
+   Most phone hotspots can't do this, so you'll need to update the ESP32 if the
+   IP changes.
 
 3. Copy the project to the Pi. These steps use `~/Fridge_Pad_Project`, so change
    the paths if yours is somewhere else. Keep these two folders side by side,
@@ -80,20 +103,35 @@ Set up the Pi first, then the web app, then the ESP32.
    now. Once everything works, you can
    [start the server automatically](#optional-start-the-server-automatically).
 
-6. From **another device** on the network, open `http://<pi-ip>:5001/health`.
-   You should see `{"status":"ok"}`. If not, see [Troubleshooting](#troubleshooting)
-   before continuing.
+   The server prints the addresses it's listening on, such as
+   `Running on http://172.17.90.30:5001`. Each request from another device is
+   logged in this terminal.
+
+6. From **another device** on the network, open
+   `http://rpi4-0.local:5001/health`. You should see `{"status":"ok"}`. If not,
+   try `http://<pi-ip>:5001/health`, then see
+   [Troubleshooting](#troubleshooting) before continuing.
 
 ## 2. Open the web app
 
 On a phone or computer on the same network, open:
 
 ```
-http://<pi-ip>:5001/
+http://rpi4-0.local:5001/
 ```
 
-Use `http`, not `https`. You should see your list, or `LIST EMPTY`. You can add
-the page to your phone's home screen to make it easier to open.
+If that doesn't load, use `http://<pi-ip>:5001/`. Some Android phones can't open
+`.local` addresses.
+
+**Type the `http://` part.** The server doesn't support `https`, and many
+browsers switch to `https` if you leave it out. If the page won't load and the
+server's terminal shows `code 400, message Bad request version` followed by
+garbled text, the browser used `https`. In Chrome, turn off **Always use secure
+connections** in Settings → Privacy and security → Security, or click
+**Continue to site** on the warning.
+
+You should see your list, or `LIST EMPTY`. You can add the page to your phone's
+home screen to make it easier to open.
 
 Don't open `index.html` directly. It has to come from the Pi to work. The web
 app uses the address you opened it from, so there's no IP address to set in its
@@ -114,14 +152,16 @@ files.
    static const char* SHOPPING_PI_FALLBACK_IP = "<pi-ip>";
    ```
 
-   The ESP32 finds the Pi by its hostname over mDNS (`rpi4-0.local`), so the
-   display keeps working when the Pi gets a new IP address. Set
-   `SHOPPING_PI_HOSTNAME` to the output of `hostname` on the Pi, without
-   `.local`. To check that mDNS works on your network, run `ping rpi4-0.local`
-   from a computer on the same Wi-Fi.
-
-   `SHOPPING_PI_FALLBACK_IP` is used only if the mDNS lookup fails, for example
-   on a hotspot that blocks it. Set it to `""` to turn it off.
+   - `SHOPPING_WIFI_SSID` and `SHOPPING_WIFI_PASSWORD`: your Wi-Fi or hotspot
+     name and password. Both are case-sensitive.
+   - `SHOPPING_PI_HOSTNAME`: the Pi's hostname in lowercase, without `.local`.
+     The ESP32 looks it up each time it connects to Wi-Fi, so the display keeps
+     working when the Pi gets a new IP address.
+   - `SHOPPING_PI_PORT`: the port in `app.py`.
+   - `SHOPPING_PI_FALLBACK_IP`: used only if the hostname lookup fails, for
+     example on a network that blocks mDNS. Set it to `<pi-ip>`, or to `""` to
+     turn it off. If your network blocks mDNS, update this whenever the Pi's IP
+     changes.
 
    > **Don't commit your real Wi-Fi password.** Git tracks this file, so check
    > your changes before you commit or push. Removing a password later doesn't
@@ -136,14 +176,21 @@ files.
 
    ```
    WiFi connected. ESP32 IP: ...
+   Resolving rpi4-0.local ...
+   Pi found at 172.17.90.30
    E-paper GUI ready
    ```
+
+   If you see `mDNS lookup failed.` followed by `Using fallback Pi IP ...`, the
+   ESP32 is using `SHOPPING_PI_FALLBACK_IP`. That works as long as the IP is
+   current.
 
    Also check that there's **no `GET list failed` message**. `E-paper GUI ready`
    appears even if the ESP32 can't reach the Pi.
 
-If the Pi's address or your Wi-Fi details change, update this file and upload
-the sketch again.
+If your Wi-Fi details, the Pi's hostname or the port change, update this file
+and upload the sketch again. A new IP address for the Pi doesn't need a new
+upload unless the ESP32 is using the fallback IP.
 
 ## 4. Test everything together
 
@@ -221,17 +268,20 @@ To see the server logs, run `journalctl -u fridge-pad -f`. After changing
 
 ## Troubleshooting
 
-**Start with this check:** open `http://<pi-ip>:5001/health` on your phone. If
-it works, the server is running and your phone can reach it. If only the display
+**Start with this check:** open `http://rpi4-0.local:5001/health` on your
+phone, then `http://<pi-ip>:5001/health`. If either works, the server is running
+and your phone can reach it. If only the display
 has a problem, check the ESP32's settings and Wi-Fi connection.
 
 | Problem | What to try |
 |---|---|
-| `/health` doesn't load | Check that the server is running, the IP address is right, and you used `http` and port 5001. Make sure your phone isn't using mobile data, a VPN or guest Wi-Fi. Turn off client isolation (also called AP isolation) on the router. If the Pi has a firewall, allow port 5001 from your local network. |
+| `/health` doesn't load | Check that the server is running, the address is right, and you typed `http://` and port 5001. Run `hostname -I` on the Pi to check its current IP. Make sure your phone isn't using mobile data, a VPN or guest Wi-Fi. Turn off client isolation (also called AP isolation) on the router. If the Pi has a firewall, allow port 5001 from your local network. |
+| The page won't load, and the server shows `code 400, message Bad request version` with garbled text | Your browser connected with `https`. Type `http://` at the start of the address. See [Open the web app](#2-open-the-web-app) for how to stop Chrome switching to `https`. |
+| `ping rpi4-0.local` or the `.local` address doesn't work | Check the Pi's hostname with `hostname`. Your network or device may not support mDNS, so use the IP address instead, and set `SHOPPING_PI_FALLBACK_IP` on the ESP32. |
 | `/health` works, but the main page shows `Not Found` | Make sure the Pi has the updated `app.py`, and that `web-app/` is next to `temp_api_call/`. Then restart the server. |
 | The server says the address or port is already in use | Another copy is probably running. Stop it first. If you set up automatic startup, run `sudo systemctl stop fridge-pad`. |
 | The web app shows `OFFLINE` | Check the server and network. The page keeps trying to reconnect. |
-| The Serial Monitor says `WiFi connection failed.` | Check the Wi-Fi name and password (both are case-sensitive), the signal, and that 2.4 GHz is on. If your Wi-Fi only allows WPA3, try WPA2 or mixed WPA2/WPA3. |
+| The Serial Monitor says `WiFi connection failed.` | Check the Wi-Fi name and password (both are case-sensitive), the signal, and that 2.4 GHz is on. On an iPhone hotspot, turn on **Maximize Compatibility**. If your Wi-Fi only allows WPA3, try WPA2 or mixed WPA2/WPA3. |
 | The Serial Monitor says `GET list failed:` | A negative number means the request failed, so check that the server is running and that the Serial Monitor shows the right IP after `Pi found at` or `Using fallback Pi IP`. If it says `mDNS lookup failed.`, check `SHOPPING_PI_HOSTNAME`, or set `SHOPPING_PI_FALLBACK_IP`. `404` usually means the address is wrong, often because `/api` is missing. For `500`, check the server's terminal or logs. |
 | The display shows `MILK`, `EGGS` and `BREAD`, but the web app doesn't | These are sample items, shown when the display can't load the list at startup. They aren't saved on the Pi. Fix the connection, then wake the display from idle or reset it. |
 | The display has an old list | Let it go idle, then wake it. If the list is still old, check the Serial Monitor. The display keeps its last list if it can't reach the Pi. |
