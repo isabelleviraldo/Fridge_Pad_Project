@@ -5,7 +5,7 @@ app both connect to it over your home Wi-Fi.
 
 ```
  ESP32 + e-ink display ----+
-                           +--> Raspberry Pi, port 5000
+                           +--> Raspberry Pi, port 5001
  Phone or computer --------+    (Flask server + SQLite database)
 ```
 
@@ -80,7 +80,7 @@ Set up the Pi first, then the web app, then the ESP32.
    now. Once everything works, you can
    [start the server automatically](#optional-start-the-server-automatically).
 
-6. From **another device** on the network, open `http://<pi-ip>:5000/health`.
+6. From **another device** on the network, open `http://<pi-ip>:5001/health`.
    You should see `{"status":"ok"}`. If not, see [Troubleshooting](#troubleshooting)
    before continuing.
 
@@ -89,7 +89,7 @@ Set up the Pi first, then the web app, then the ESP32.
 On a phone or computer on the same network, open:
 
 ```
-http://<pi-ip>:5000/
+http://<pi-ip>:5001/
 ```
 
 Use `http`, not `https`. You should see your list, or `LIST EMPTY`. You can add
@@ -104,16 +104,24 @@ files.
 1. Open `e-ink-display-arduino-ws/e-ink-display-arduino-ws.ino` in the Arduino
    IDE. Keep all the files in that folder together.
 
-2. In the `ShoppingListApi.h` tab, set your Wi-Fi details and the Pi's address:
+2. In the `ShoppingListApi.h` tab, set your Wi-Fi details and how to find the Pi:
 
    ```cpp
    static const char* SHOPPING_WIFI_SSID = "your-wifi-name";
    static const char* SHOPPING_WIFI_PASSWORD = "your-wifi-password";
-   static const char* SHOPPING_API_BASE = "http://<pi-ip>:5000/api";
+   static const char* SHOPPING_PI_HOSTNAME = "rpi4-0";
+   static const uint16_t SHOPPING_PI_PORT = 5001;
+   static const char* SHOPPING_PI_FALLBACK_IP = "<pi-ip>";
    ```
 
-   Replace `<pi-ip>`, but keep `http://`, `:5000` and `/api`. Don't add a `/` at
-   the end.
+   The ESP32 finds the Pi by its hostname over mDNS (`rpi4-0.local`), so the
+   display keeps working when the Pi gets a new IP address. Set
+   `SHOPPING_PI_HOSTNAME` to the output of `hostname` on the Pi, without
+   `.local`. To check that mDNS works on your network, run `ping rpi4-0.local`
+   from a computer on the same Wi-Fi.
+
+   `SHOPPING_PI_FALLBACK_IP` is used only if the mDNS lookup fails, for example
+   on a hotspot that blocks it. Set it to `""` to turn it off.
 
    > **Don't commit your real Wi-Fi password.** Git tracks this file, so check
    > your changes before you commit or push. Removing a password later doesn't
@@ -174,7 +182,7 @@ The server only accepts what the display can show:
 This makes the server start when the Pi turns on and restart if it crashes.
 
 1. Press `Ctrl+C` to stop the server you started earlier. If your Pi already
-   starts it another way, turn that off too. Only one server can use port 5000.
+   starts it another way, turn that off too. Only one server can use port 5001.
 
 2. Create a service file:
 
@@ -213,34 +221,34 @@ To see the server logs, run `journalctl -u fridge-pad -f`. After changing
 
 ## Troubleshooting
 
-**Start with this check:** open `http://<pi-ip>:5000/health` on your phone. If
+**Start with this check:** open `http://<pi-ip>:5001/health` on your phone. If
 it works, the server is running and your phone can reach it. If only the display
 has a problem, check the ESP32's settings and Wi-Fi connection.
 
 | Problem | What to try |
 |---|---|
-| `/health` doesn't load | Check that the server is running, the IP address is right, and you used `http` and port 5000. Make sure your phone isn't using mobile data, a VPN or guest Wi-Fi. Turn off client isolation (also called AP isolation) on the router. If the Pi has a firewall, allow port 5000 from your local network. |
+| `/health` doesn't load | Check that the server is running, the IP address is right, and you used `http` and port 5001. Make sure your phone isn't using mobile data, a VPN or guest Wi-Fi. Turn off client isolation (also called AP isolation) on the router. If the Pi has a firewall, allow port 5001 from your local network. |
 | `/health` works, but the main page shows `Not Found` | Make sure the Pi has the updated `app.py`, and that `web-app/` is next to `temp_api_call/`. Then restart the server. |
 | The server says the address or port is already in use | Another copy is probably running. Stop it first. If you set up automatic startup, run `sudo systemctl stop fridge-pad`. |
 | The web app shows `OFFLINE` | Check the server and network. The page keeps trying to reconnect. |
 | The Serial Monitor says `WiFi connection failed.` | Check the Wi-Fi name and password (both are case-sensitive), the signal, and that 2.4 GHz is on. If your Wi-Fi only allows WPA3, try WPA2 or mixed WPA2/WPA3. |
-| The Serial Monitor says `GET list failed:` | A negative number means the request failed, so check `SHOPPING_API_BASE` and that the server is running. `404` usually means the address is wrong, often because `/api` is missing. For `500`, check the server's terminal or logs. |
+| The Serial Monitor says `GET list failed:` | A negative number means the request failed, so check that the server is running and that the Serial Monitor shows the right IP after `Pi found at` or `Using fallback Pi IP`. If it says `mDNS lookup failed.`, check `SHOPPING_PI_HOSTNAME`, or set `SHOPPING_PI_FALLBACK_IP`. `404` usually means the address is wrong, often because `/api` is missing. For `500`, check the server's terminal or logs. |
 | The display shows `MILK`, `EGGS` and `BREAD`, but the web app doesn't | These are sample items, shown when the display can't load the list at startup. They aren't saved on the Pi. Fix the connection, then wake the display from idle or reset it. |
 | The display has an old list | Let it go idle, then wake it. If the list is still old, check the Serial Monitor. The display keeps its last list if it can't reach the Pi. |
 | An item added on the display disappears | The Pi may not have saved it. In the Serial Monitor, `ADD response: 201` means it was saved and `409` means the list is full. A negative number means the display didn't get a reply, so check the web app before adding it again. |
 | An older item has blanks on the display | It has characters the display can't show. Remove it in the web app, then add it again. |
 | Uploading from Linux fails because `arduino.h` can't be found | In `i2c.cpp`, change `#include <arduino.h>` to `#include <Arduino.h>`. |
 
-To test the server on a Mac, note that AirPlay Receiver may already be using
-port 5000. Turn it off in System Settings, or temporarily change the port in
-`app.py`. Use the same port in the web address, and in `SHOPPING_API_BASE` if
-you're connecting the ESP32. For the ESP32, also use the Mac's IP address.
+To change the port, edit it in `app.py`, then use the same port in the web
+address and in `SHOPPING_PI_PORT`. Avoid port 5000 if you test the server on a
+Mac, because AirPlay Receiver uses it. To point the ESP32 at a Mac instead of
+the Pi, set `SHOPPING_PI_HOSTNAME` to the Mac's local hostname.
 
 ## Security
 
 There's no login, so anyone on your network can view and change the list. The
 connection isn't encrypted either. Only use this on a network you trust, and
-**don't forward port 5000 on your router** or make the Pi accessible from the
+**don't forward port 5001 on your router** or make the Pi accessible from the
 internet.
 
 ## Back up the list
