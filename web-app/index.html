@@ -3,16 +3,29 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+
   <title>Shopping List</title>
+
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="/static/style.css">
   <script src="/static/app.js" defer></script>
 </head>
+
 <body>
-  <!-- app.js redraws the text in data-scale elements using the e-ink font. -->
   <header>
     <h1 id="title" data-scale="3">SHOPPING LIST</h1>
-    <span id="remove-label" data-scale="2" hidden>REMOVE</span>
+
+    <span id="remove-label" data-scale="2" hidden>
+      REMOVE
+    </span>
+
+    <button
+      id="page-button"
+      class="page-button"
+      type="button"
+      aria-label="Open photo gallery">
+      &gt;
+    </button>
   </header>
 
   <p id="status" role="status"></p>
@@ -22,22 +35,69 @@
     <ul id="items"></ul>
   </main>
 
+  <main id="gallery-view" hidden>
+    <div id="photos" class="photos"></div>
+
+    <p id="gallery-message" data-scale="3">
+      LOADING
+    </p>
+
+    <form id="photo-form" class="photo-form">
+      <input
+        id="photo-input"
+        type="file"
+        accept="image/jpeg,image/png,image/webp"
+        required>
+
+      <button
+        id="upload-button"
+        type="submit"
+        data-scale="2">
+        UPLOAD PHOTO
+      </button>
+    </form>
+  </main>
+
+  <form id="add-view" autocomplete="off" hidden>
+    <input
+      id="item-input"
+      type="text"
+      maxlength="27"
+      aria-label="Item name"
+      aria-describedby="item-hint"
+      autocapitalize="characters"
+      autocorrect="off"
+      spellcheck="false"
+      enterkeyhint="done">
+
+    <p id="item-hint">
+      
+    </p>
+
+    <div class="buttons">
+      <button
+        id="enter-button"
+        type="submit"
+        data-scale="2">
+        ENTER
+      </button>
+
+      <button
+        id="cancel-add-button"
+        type="button"
+        data-scale="2">
+        CANCEL
+      </button>
+    </div>
+  </form>
+
   <footer id="list-buttons" class="buttons">
     <button id="left-button" type="button"></button>
     <button id="right-button" type="button"></button>
   </footer>
 
-  <form id="add-view" autocomplete="off" hidden>
-    <input id="item-input" type="text" maxlength="27" aria-label="Item name"
-           aria-describedby="item-hint" autocapitalize="characters"
-           autocorrect="off" spellcheck="false" enterkeyhint="done">
-    <p id="item-hint">A-Z, 0-9, SPACE, - AND + ONLY. 27 CHARACTERS MAX.</p>
-    <div class="buttons">
-      <button id="enter-button" type="submit" data-scale="2">ENTER</button>
-      <button id="cancel-add-button" type="button" data-scale="2">CANCEL</button>
-    </div>
-  </form>
-
-  <noscript>This page needs JavaScript to show the list.</noscript>
+  <noscript>
+    This page needs JavaScript to show the list.
+  </noscript>
 </body>
 </html>

@@ -39,12 +39,22 @@ header {
   margin-bottom: 16px;
 }
 
+.page-button {
+  width: 48px;
+  height: 44px;
+  border: 1px solid #000;
+  border-radius: 0;
+  background: #fff;
+  color: #000;
+  font: 32px/1 ui-monospace, Menlo, Consolas, monospace;
+}
+
 #status:not(:empty) {
   margin-bottom: 16px;
   font-weight: bold;
 }
 
-/* Text drawn with the e-ink font. Each word is its own SVG so lines can wrap. */
+/* Text drawn with the e-ink font. */
 .pixel-text {
   position: relative;
   display: inline-flex;
@@ -88,6 +98,54 @@ header {
 
 #items li + li {
   margin-top: 10px;
+}
+
+#gallery-view {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.photos {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.photo-card {
+  border: 1px solid #000;
+  aspect-ratio: 1.8;
+  overflow: hidden;
+  background: #fff;
+}
+
+.photo-card img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+#gallery-message {
+  padding-top: 80px;
+  text-align: center;
+}
+
+.photo-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-top: 16px;
+}
+
+.photo-form input,
+.photo-form button {
+  min-height: 48px;
+  border: 1px solid #000;
+  border-radius: 0;
+  background: #fff;
+  color: #000;
+  font: inherit;
 }
 
 .item,
